@@ -3,6 +3,7 @@ from picamera2 import Picamera2
 from picamera2.encoders import JpegEncoder
 from picamera2.outputs import FileOutput
 from threading import Condition
+from libcamera import Transform
 import io
 
 app = Flask(__name__)
