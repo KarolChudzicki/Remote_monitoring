@@ -61,12 +61,6 @@ def capture_frames():
             roi, dst=roi, alpha=0.5, beta=0
         )
 
-        cv2.addWeighted(
-            overlay, 0.5,
-            frame, 0.5,
-            0, frame
-        )
-
         cv2.putText(
             frame, timestamp, (20, 40),
             cv2.FONT_HERSHEY_SIMPLEX,
