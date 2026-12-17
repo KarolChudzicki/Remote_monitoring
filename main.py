@@ -1,6 +1,8 @@
 from flask import Flask, Response
 from threading import Thread, Condition
 import cv2
+from datetime import datetime
+import time
 
 app = Flask(__name__)
 
@@ -32,12 +34,60 @@ camera.set(cv2.CAP_PROP_FPS, 30)
 output = StreamingOutput()
 
 def capture_frames():
+    previous_time = time.monotonic()
+    fps = 0
+
     while True:
         ret, frame = camera.read()
 
         if not ret:
             print("Camera read error")
             break
+
+        current_time = time.monotonic()
+        dt = current_time - previous_time
+        previous_time = current_time
+
+        if dt > 0:
+            fps = 0.9 * fps + 0.1 * (1 / dt)
+
+        timestamp = datetime.now().strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        
+        overlay = frame.copy()
+
+        cv2.rectangle(
+            overlay,
+            (10, 10),
+            (600, 150),
+            (0, 0, 0),
+            -1
+        )
+
+        cv2.addWeighted(
+            overlay, 0.5,
+            frame, 0.5,
+            0, frame
+        )
+
+        cv2.putText(
+            frame, timestamp, (20, 40),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1, (255, 255, 255), 2
+        )
+
+        cv2.putText(
+            frame, f"FPS: {fps:.1f}", (20, 80),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1, (0, 255, 0), 2
+        )
+
+        cv2.putText(
+            frame, "Kamera 01 - Salon", (20, 120),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1, (255, 255, 255), 2
+        )
 
         ret, jpeg = cv2.imencode(".jpg", frame)
 
