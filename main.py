@@ -55,14 +55,10 @@ def capture_frames():
             "%Y-%m-%d %H:%M:%S"
         )
         
-        overlay = frame.copy()
+        roi = frame[10:150, 10:450]
 
-        cv2.rectangle(
-            overlay,
-            (10, 10),
-            (450, 150),
-            (0, 0, 0),
-            -1
+        cv2.convertScaleAbs(
+            roi, dst=roi, alpha=0.5, beta=0
         )
 
         cv2.addWeighted(
@@ -89,7 +85,10 @@ def capture_frames():
             1, (255, 255, 255), 2
         )
 
-        ret, jpeg = cv2.imencode(".jpg", frame)
+        ret, jpeg = cv2.imencode(
+            ".jpg", frame,
+            [cv2.IMWRITE_JPEG_QUALITY, 75]
+        )
 
         if ret:
             output.write(jpeg.tobytes())
