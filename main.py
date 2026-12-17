@@ -1,4 +1,4 @@
-from flask import Flask, Response
+from flask import Flask, Response, render_template
 from threading import Thread, Condition
 import cv2
 from datetime import datetime
@@ -60,7 +60,7 @@ def capture_frames():
         cv2.rectangle(
             overlay,
             (10, 10),
-            (600, 150),
+            (450, 150),
             (0, 0, 0),
             -1
         )
@@ -114,12 +114,17 @@ def generate_frames():
                + frame + b'\r\n')
 
 
-@app.route("/")
+@app.route("/video")
 def video():
     return Response(
         generate_frames(),
         mimetype="multipart/x-mixed-replace; boundary=frame"
     )
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
 
 
 if __name__ == "__main__":

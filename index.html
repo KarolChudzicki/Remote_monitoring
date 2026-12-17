@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>Remote Monitoring</title>
+
+    <style>
+        body {
+            margin: 0;
+            background: black;
+            overflow: hidden;
+        }
+
+        #camera {
+            width: 100vw;
+            height: 100dvh;
+            object-fit: contain;
+            display: block;
+        }
+
+        #fullscreen {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 12px 18px;
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            border: 1px solid #888;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+    <img id="camera" src="/video">
+
+    <button id="fullscreen" onclick="toggleFullscreen()">
+        Fullscreen
+    </button>
+
+    <script>
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen();
+            } else {
+                document.exitFullscreen();
+            }
+        }
+    </script>
+
+</body>
+</html>
