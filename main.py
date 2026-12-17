@@ -33,9 +33,16 @@ camera.set(cv2.CAP_PROP_FPS, 30)
 
 output = StreamingOutput()
 
+def get_cpu_temp():
+    with open("/sys/class/thermal/thermal_zone0/temp") as f:
+        return int(f.read()) / 1000
+
 def capture_frames():
     previous_time = time.monotonic()
     fps = 0
+    
+    cpu_temp = get_cpu_temp()
+    last_temp_update = time.monotonic()
 
     while True:
         ret, frame = camera.read()
@@ -45,6 +52,9 @@ def capture_frames():
             break
 
         current_time = time.monotonic()
+        if current_time - last_temp_update >= 1:
+            cpu_temp = get_cpu_temp()
+            last_temp_update = current_time
         dt = current_time - previous_time
         previous_time = current_time
 
@@ -55,10 +65,16 @@ def capture_frames():
             "%Y-%m-%d %H:%M:%S"
         )
         
-        roi = frame[10:150, 10:450]
+        roi = frame[10:190, 10:450]
 
         cv2.convertScaleAbs(
             roi, dst=roi, alpha=0.5, beta=0
+        )
+        
+        cv2.putText(
+            frame, f"CPU: {cpu_temp:.1f} C", (20, 160),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1, (255, 255, 255), 2
         )
 
         cv2.putText(
