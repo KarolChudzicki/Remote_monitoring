@@ -28,11 +28,8 @@ camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
 camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
 camera.set(cv2.CAP_PROP_FPS, 30)
 
-# Receive compressed JPEG instead of decoded BGR
-camera.set(cv2.CAP_PROP_FORMAT, -1)
 
 output = StreamingOutput()
-
 
 def capture_frames():
     while True:
@@ -42,13 +39,10 @@ def capture_frames():
             print("Camera read error")
             break
 
-        jpeg = frame.tobytes()
+        ret, jpeg = cv2.imencode(".jpg", frame)
 
-        if jpeg.startswith(b'\xff\xd8'):
-            output.write(jpeg)
-        else:
-            print("Invalid JPEG frame")
-            break
+        if ret:
+            output.write(jpeg.tobytes())
 
 
 def generate_frames():
