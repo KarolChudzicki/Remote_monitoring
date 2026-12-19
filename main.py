@@ -1,12 +1,18 @@
+
 from flask import Flask, Response, render_template
 from threading import Thread, Condition
-import cv2
 from datetime import datetime
-import time
 from radar import Radar
+import cv2
+import time
+
 
 app = Flask(__name__)
 
+
+# ==========================================
+# Streaming output
+# ==========================================
 
 class StreamingOutput:
     def __init__(self):
@@ -19,94 +25,178 @@ class StreamingOutput:
             self.condition.notify_all()
 
 
+# ==========================================
+# Camera configuration
+# ==========================================
+
 camera = cv2.VideoCapture("/dev/video0", cv2.CAP_V4L2)
 
 if not camera.isOpened():
     raise RuntimeError("Cannot open camera")
 
-camera.set(cv2.CAP_PROP_FOURCC,
-           cv2.VideoWriter_fourcc(*"MJPG"))
+camera.set(
+    cv2.CAP_PROP_FOURCC,
+    cv2.VideoWriter_fourcc(*"MJPG")
+)
 
 camera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
 camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
 camera.set(cv2.CAP_PROP_FPS, 30)
 
 
+# ==========================================
+# Device initialization
+# ==========================================
+
 output = StreamingOutput()
 radar = Radar("/dev/serial0")
+
+
+# ==========================================
+# CPU temperature
+# ==========================================
 
 def get_cpu_temp():
     with open("/sys/class/thermal/thermal_zone0/temp") as f:
         return int(f.read()) / 1000
-    
-    
-def draw_radar_overlay(frame):
+
+
+# ==========================================
+# Camera and radar overlay
+# ==========================================
+
+def draw_overlay(frame, fps, cpu_temp):
     data = radar.get_data()
 
-    x = frame.shape[1] - 540
-    y = 10
+    WHITE = (255, 255, 255)
+    GREEN = (0, 255, 0)
+    RED = (0, 0, 255)
+    YELLOW = (0, 255, 255)
 
-    roi = frame[y:y+290, x:x+530]
-
-    cv2.convertScaleAbs(
-        roi, dst=roi, alpha=0.5, beta=0
+    timestamp = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
     )
 
+    # CPU temperature color
+    if cpu_temp < 70:
+        cpu_color = GREEN
+    elif cpu_temp < 80:
+        cpu_color = YELLOW
+    else:
+        cpu_color = RED
+
+    # Camera information
     lines = [
-        ("Radar 01 - Salon", (255, 255, 255))
+        (timestamp, WHITE),
+        ("Kamera 01 - Salon", WHITE),
+        (f"FPS: {fps:.1f}", GREEN),
+        (f"CPU: {cpu_temp:.1f} C", cpu_color)
     ]
 
+    # Radar information
     if data is None:
-        lines.append(
-            ("Radar: OFFLINE", (0, 0, 255))
-        )
+        lines.extend([
+            ("Presence: UNKNOWN", RED),
+            ("Static Dist: --", WHITE),
+            ("Motion Dist: --", WHITE),
+            ("Speed: --", WHITE),
+            ("Direction: --", WHITE)
+        ])
 
     else:
         presence = data["presence"]
 
-        presence_color = (
-            (0, 255, 0) if presence
-            else (255, 255, 255)
-        )
-
         lines.extend([
             (
                 f"Presence: {'YES' if presence else 'NO'}",
-                presence_color
+                GREEN if presence else WHITE
             ),
             (
                 f"Static Dist: {data['static_distance']:.2f} m",
-                (255, 255, 255)
+                WHITE
             ),
             (
                 f"Motion Dist: {data['motion_distance']:.2f} m",
-                (255, 255, 255)
+                WHITE
             ),
             (
                 f"Speed: {data['speed']:.2f} m/s",
-                (255, 255, 255)
+                WHITE
             ),
             (
                 f"Direction: {data['direction']}",
-                (255, 255, 255)
+                WHITE
             )
         ])
 
+    # Overlay configuration
+    x = 10
+    y = 10
+
+    padding = 10
+    line_height = 40
+    section_gap = 20
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 1
+    thickness = 2
+
+    width = 540
+
+    height = (
+        len(lines) * line_height
+        + section_gap
+        + 2 * padding
+    )
+
+    # Transparent background
+    roi = frame[y:y+height, x:x+width]
+
+    cv2.convertScaleAbs(
+        roi,
+        dst=roi,
+        alpha=0.5,
+        beta=0
+    )
+
+    # Draw text
     for i, (text, color) in enumerate(lines):
+
+        text_y = y + padding + 25 + i * line_height
+
+        if i >= 4:
+            text_y += section_gap
+
         cv2.putText(
             frame,
             text,
-            (x + 10, y + 35 + i * 45),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1,
+            (x + padding, text_y),
+            font,
+            font_scale,
             color,
-            2
+            thickness
         )
+
+    # Separator between camera and radar
+    separator_y = y + padding + 4 * line_height
+
+    cv2.line(
+        frame,
+        (x + padding, separator_y),
+        (x + width - padding, separator_y),
+        (150, 150, 150),
+        1
+    )
+
+
+# ==========================================
+# Camera capture thread
+# ==========================================
 
 def capture_frames():
     previous_time = time.monotonic()
     fps = 0
-    
+
     cpu_temp = get_cpu_temp()
     last_temp_update = time.monotonic()
 
@@ -118,58 +208,26 @@ def capture_frames():
             break
 
         current_time = time.monotonic()
+
+        # Update CPU temperature every second
         if current_time - last_temp_update >= 1:
             cpu_temp = get_cpu_temp()
             last_temp_update = current_time
+
+        # Calculate FPS
         dt = current_time - previous_time
         previous_time = current_time
 
         if dt > 0:
             fps = 0.9 * fps + 0.1 * (1 / dt)
 
-        timestamp = datetime.now().strftime(
-            "%Y-%m-%d %H:%M:%S"
-        )
-        
-        roi = frame[10:190, 10:450]
+        # Draw camera and radar information
+        draw_overlay(frame, fps, cpu_temp)
 
-        cv2.convertScaleAbs(
-            roi, dst=roi, alpha=0.5, beta=0
-        )
-        
-        cv2.putText(
-            frame, f"CPU: {cpu_temp:.1f} C", (20, 160),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1, (255, 255, 255), 2
-        )
-
-        cv2.putText(
-            frame, timestamp, (20, 40),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1, (255, 255, 255), 2
-        )
-
-        cv2.putText(
-            frame, f"FPS: {fps:.1f}", (20, 80),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1, (0, 255, 0), 2
-        )
-
-        cv2.putText(
-            frame, "Kamera 01 - Salon", (20, 120),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1, (255, 255, 255), 2
-        )
-        
-        draw_radar_overlay(frame)
-
+        # Encode frame as JPEG
         ret, jpeg = cv2.imencode(
-            ".jpg", frame,
-            [cv2.IMWRITE_JPEG_QUALITY, 75]
-        )
-
-        ret, jpeg = cv2.imencode(
-            ".jpg", frame,
+            ".jpg",
+            frame,
             [cv2.IMWRITE_JPEG_QUALITY, 75]
         )
 
@@ -177,24 +235,35 @@ def capture_frames():
             output.write(jpeg.tobytes())
 
 
+# ==========================================
+# MJPEG streaming
+# ==========================================
+
 def generate_frames():
+    last_frame = None
+
     while True:
         with output.condition:
             output.condition.wait_for(
-                lambda: output.frame is not None
+                lambda: (
+                    output.frame is not None
+                    and output.frame is not last_frame
+                )
             )
 
             frame = output.frame
-            output.condition.wait_for(
-                lambda: output.frame is not frame
-            )
+            last_frame = frame
 
-            frame = output.frame
+        yield (
+            b'--frame\r\n'
+            b'Content-Type: image/jpeg\r\n\r\n'
+            + frame + b'\r\n'
+        )
 
-        yield (b'--frame\r\n'
-               b'Content-Type: image/jpeg\r\n\r\n'
-               + frame + b'\r\n')
 
+# ==========================================
+# Flask routes
+# ==========================================
 
 @app.route("/video")
 def video():
@@ -209,7 +278,12 @@ def index():
     return render_template("index.html")
 
 
+# ==========================================
+# Main
+# ==========================================
+
 if __name__ == "__main__":
+
     radar.start()
 
     Thread(
@@ -223,5 +297,6 @@ if __name__ == "__main__":
             port=5000,
             threaded=True
         )
+
     finally:
         camera.release()
