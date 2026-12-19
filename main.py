@@ -141,7 +141,7 @@ def draw_overlay(frame, fps, cpu_temp):
     font_scale = 1
     thickness = 2
 
-    width = 540
+    width = 450
 
     height = (
         len(lines) * line_height
