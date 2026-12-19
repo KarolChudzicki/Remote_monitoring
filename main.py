@@ -124,7 +124,7 @@ def draw_overlay(frame, fps, cpu_temp):
                 WHITE
             ),
             (
-                f"Direction: {data['direction']}",
+                f"Direction: {data['direction'].split('/')[0].strip()}",
                 WHITE
             )
         ])
