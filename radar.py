@@ -1,59 +1,71 @@
-from c4002 import C4002Sensor, TargetState
-from datetime import datetime
+from c4002 import C4002Sensor
+from threading import Thread, Lock
+import time
 
-sensor = C4002Sensor(
-    port="/dev/serial0",
-    baudrate=115200
-)
 
-sensor.connect()
+class Radar:
+    def __init__(self, port="/dev/serial0"):
+        self.port = port
+        self.lock = Lock()
+        self.data = None
+        self.last_update = 0
 
-try:
-    while True:
-        data = sensor.read_packet()
+    def start(self):
+        Thread(
+            target=self.read_loop,
+            daemon=True
+        ).start()
 
-        if data is None:
-            continue
+    def read_loop(self):
+        while True:
+            sensor = None
 
-        if getattr(data, "is_calibrating", False):
-            continue
+            try:
+                sensor = C4002Sensor(
+                    port=self.port,
+                    baudrate=115200
+                )
 
-        # Clear terminal
-        print("\033[2J\033[H", end="")
+                sensor.connect()
 
-        print("=" * 45)
-        print("DFRobot C4002 - Radar Monitor")
-        print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-        print("=" * 45)
+                while True:
+                    data = sensor.read_packet()
 
-        print(f"Target state: {data.target_state_name}")
-        print(f"Presence: {data.presence_detected}")
-        print(f"Light: {data.ambient_light_lux:.1f} lux")
+                    if data is None:
+                        continue
 
-        print("\n--- Static presence ---")
-        print(f"Distance: {data.presence_distance_m:.2f} m")
-        print(f"Energy: {data.presence_energy}")
-        print(f"Countdown: {data.presence_countdown_s} s")
+                    if getattr(data, "is_calibrating", False):
+                        continue
 
-        print("\n--- Motion ---")
-        print(f"Distance: {data.motion_distance_m:.2f} m")
-        print(f"Energy: {data.motion_energy}")
-        print(f"Speed: {data.motion_speed_m_s:.2f} m/s")
-        print(f"Direction: {data.motion_direction_name}")
+                    with self.lock:
+                        self.data = {
+                            "presence": data.presence_detected,
+                            "static_distance": data.presence_distance_m,
+                            "motion_distance": data.motion_distance_m,
+                            "speed": data.motion_speed_m_s,
+                            "direction": data.motion_direction_name
+                        }
 
-        print("\n--- Detection gates ---")
-        print(f"Bitmask: {data.gate_bitmask:032b}")
+                        self.last_update = time.monotonic()
 
-        active_gates = [
-            i for i in range(32)
-            if data.gate_bitmask & (1 << i)
-        ]
+            except Exception as e:
+                print(f"Radar error: {e}")
 
-        print(f"Active gates: {active_gates}")
-        print("=" * 45, flush=True)
+            finally:
+                if sensor is not None:
+                    try:
+                        sensor.close()
+                    except Exception:
+                        pass
 
-except KeyboardInterrupt:
-    print("\nRadar stopped")
+            time.sleep(2)
 
-finally:
-    sensor.close()
+    def get_data(self):
+        with self.lock:
+            if self.data is None:
+                return None
+
+            if time.monotonic() - self.last_update > 3:
+                return None
+
+            return self.data.copy()

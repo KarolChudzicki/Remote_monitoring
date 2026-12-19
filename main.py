@@ -3,6 +3,7 @@ from threading import Thread, Condition
 import cv2
 from datetime import datetime
 import time
+from radar import Radar
 
 app = Flask(__name__)
 
@@ -32,10 +33,75 @@ camera.set(cv2.CAP_PROP_FPS, 30)
 
 
 output = StreamingOutput()
+radar = Radar("/dev/serial0")
 
 def get_cpu_temp():
     with open("/sys/class/thermal/thermal_zone0/temp") as f:
         return int(f.read()) / 1000
+    
+    
+def draw_radar_overlay(frame):
+    data = radar.get_data()
+
+    x = frame.shape[1] - 540
+    y = 10
+
+    roi = frame[y:y+290, x:x+530]
+
+    cv2.convertScaleAbs(
+        roi, dst=roi, alpha=0.5, beta=0
+    )
+
+    lines = [
+        ("Radar 01 - Salon", (255, 255, 255))
+    ]
+
+    if data is None:
+        lines.append(
+            ("Radar: OFFLINE", (0, 0, 255))
+        )
+
+    else:
+        presence = data["presence"]
+
+        presence_color = (
+            (0, 255, 0) if presence
+            else (255, 255, 255)
+        )
+
+        lines.extend([
+            (
+                f"Presence: {'YES' if presence else 'NO'}",
+                presence_color
+            ),
+            (
+                f"Static Dist: {data['static_distance']:.2f} m",
+                (255, 255, 255)
+            ),
+            (
+                f"Motion Dist: {data['motion_distance']:.2f} m",
+                (255, 255, 255)
+            ),
+            (
+                f"Speed: {data['speed']:.2f} m/s",
+                (255, 255, 255)
+            ),
+            (
+                f"Direction: {data['direction']}",
+                (255, 255, 255)
+            )
+        ])
+
+    for i, (text, color) in enumerate(lines):
+        cv2.putText(
+            frame,
+            text,
+            (x + 10, y + 35 + i * 45),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            color,
+            2
+        )
 
 def capture_frames():
     previous_time = time.monotonic()
@@ -94,6 +160,13 @@ def capture_frames():
             cv2.FONT_HERSHEY_SIMPLEX,
             1, (255, 255, 255), 2
         )
+        
+        draw_radar_overlay(frame)
+
+        ret, jpeg = cv2.imencode(
+            ".jpg", frame,
+            [cv2.IMWRITE_JPEG_QUALITY, 75]
+        )
 
         ret, jpeg = cv2.imencode(
             ".jpg", frame,
@@ -137,11 +210,18 @@ def index():
 
 
 if __name__ == "__main__":
-    Thread(target=capture_frames, daemon=True).start()
+    radar.start()
+
+    Thread(
+        target=capture_frames,
+        daemon=True
+    ).start()
 
     try:
-        app.run(host="0.0.0.0",
-                port=5000,
-                threaded=True)
+        app.run(
+            host="0.0.0.0",
+            port=5000,
+            threaded=True
+        )
     finally:
         camera.release()
