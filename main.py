@@ -1,8 +1,8 @@
-
-from flask import Flask, Response, render_template
+from flask import Flask, Response, render_template, request, jsonify
 from threading import Thread, Condition
 from datetime import datetime
 from radar import Radar
+from camera import CameraSettings
 import cv2
 import time
 
@@ -50,6 +50,7 @@ camera.set(cv2.CAP_PROP_FPS, 30)
 
 output = StreamingOutput()
 radar = Radar("/dev/serial0")
+camera_settings = CameraSettings("/dev/video0")
 
 
 # ==========================================
@@ -98,9 +99,7 @@ def draw_overlay(frame, fps, cpu_temp):
         lines.extend([
             ("Presence: UNKNOWN", RED),
             ("Static Dist: --", WHITE),
-            ("Motion Dist: --", WHITE),
-            ("Speed: --", WHITE),
-            ("Direction: --", WHITE)
+            ("Motion Dist: --", WHITE)
         ])
 
     else:
@@ -117,14 +116,6 @@ def draw_overlay(frame, fps, cpu_temp):
             ),
             (
                 f"Motion Dist: {data['motion_distance']:.2f} m",
-                WHITE
-            ),
-            (
-                f"Speed: {data['speed']:.2f} m/s",
-                WHITE
-            ),
-            (
-                f"Direction: {data['direction'].split('/')[0].strip()}",
                 WHITE
             )
         ])
@@ -279,18 +270,85 @@ def index():
 
 
 # ==========================================
+# Camera settings API
+# ==========================================
+
+@app.route("/api/camera/settings", methods=["GET"])
+def get_camera_settings():
+
+    try:
+        return jsonify(camera_settings.get_settings())
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/camera/settings", methods=["POST"])
+def set_camera_settings():
+
+    try:
+        data = request.get_json(silent=True)
+
+        if not isinstance(data, dict):
+            return jsonify({"error": "Invalid JSON"}), 400
+
+        camera_settings.set_control(
+            data["name"],
+            data["value"]
+        )
+
+        return jsonify(camera_settings.get_settings())
+
+    except (ValueError, KeyError, TypeError) as e:
+        return jsonify({"error": str(e)}), 400
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/camera/reset", methods=["POST"])
+def reset_camera_settings():
+
+    try:
+        return jsonify(camera_settings.reset())
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/camera/save", methods=["POST"])
+def save_camera_settings():
+
+    try:
+        return jsonify(camera_settings.save())
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ==========================================
 # Main
 # ==========================================
 
 if __name__ == "__main__":
 
+    # Load saved camera settings
+    try:
+        camera_settings.load()
+
+    except Exception as e:
+        print(f"Camera settings error: {e}")
+
+    # Start radar
     radar.start()
 
+    # Start camera capture
     Thread(
         target=capture_frames,
         daemon=True
     ).start()
 
+    # Start Flask server
     try:
         app.run(
             host="0.0.0.0",
