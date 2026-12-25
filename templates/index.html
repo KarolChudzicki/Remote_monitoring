@@ -422,34 +422,46 @@
 
         async function apiRequest(path, body) {
 
-            const options = body === undefined
-                ? {
-                    cache: "no-store"
-                }
-                : {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(body)
-                };
+        const url = new URL(
+            API + path,
+            window.location.origin
+        );
 
-            const response = await fetch(
-                API + path,
-                options
-            );
+        url.username = "";
+        url.password = "";
 
-            const data = await response.json();
+        const options = {
+            cache: "no-store",
+            credentials: "same-origin"
+        };
 
-            if (!response.ok) {
+        if (body !== undefined) {
 
-                throw new Error(
-                    data.error || "Request failed"
-                );
-            }
+            options.method = "POST";
 
-            return data;
+            options.headers = {
+                "Content-Type": "application/json"
+            };
+
+            options.body = JSON.stringify(body);
         }
+
+        const response = await fetch(
+            url.href,
+            options
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+
+            throw new Error(
+                data.error || "Request failed"
+            );
+        }
+
+        return data;
+    }
 
 
         // ==========================================
